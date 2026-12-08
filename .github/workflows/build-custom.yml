@@ -27,11 +27,14 @@ jobs:
                "    pub search_url: String,\n"
                "    /// Address that the new tab button and Ctrl+T open at once.\n"
                "    /// Empty: the field opens, as before.\n"
-               "    pub new_tab_url: String,\n")
+               "    pub new_tab_url: String,\n"
+               "    /// Colours that replace the built-in ones (see `ThemeColors`).\n"
+               "    pub colors: ThemeColors,\n")
           edit("src/settings.rs",
                '            search_url: "https://duckduckgo.com/?q={q}".to_string(),\n',
                '            search_url: "https://duckduckgo.com/?q={q}".to_string(),\n'
-               "            new_tab_url: String::new(),\n")
+               "            new_tab_url: String::new(),\n"
+               "            colors: ThemeColors::default(),\n")
           edit("src/settings.rs",
                "/// A search address the field can use",
                "/// An address that a new tab can open at once.\n"
@@ -42,6 +45,20 @@ jobs:
                '        || lower.starts_with("http://")\n'
                '        || lower.starts_with("chrome-extension://"))\n'
                "        && !text.contains(char::is_whitespace)\n"
+               "}\n\n"
+               "/// Colours that replace the built-in ones, as `#RRGGBB` text.\n"
+               "/// Empty: the built-in colour.\n"
+               "#[derive(Clone, Debug, Default, Serialize, Deserialize)]\n"
+               "#[serde(default)]\n"
+               "pub struct ThemeColors {\n"
+               "    /// Behind the tabs and around the page.\n"
+               "    pub shell: String,\n"
+               "    /// The live tab.\n"
+               "    pub tab: String,\n"
+               "    /// What is live or chosen: focus, the loading ring, a checked box.\n"
+               "    pub accent: String,\n"
+               "    /// The page's own ground: the field, lists, panels.\n"
+               "    pub field: String,\n"
                "}\n\n"
                "/// A search address the field can use")
           edit("src/app.rs",
@@ -69,6 +86,79 @@ jobs:
                "        self.open_tab(&url, None);\n"
                "    }\n\n"
                "    fn open_tab(&mut self, url: &str, at: Option<usize>) {")
+
+          edit("src/design.rs",
+               "use crate::settings::Theme;\n",
+               "use crate::settings::{Theme, ThemeColors};\n")
+          edit("src/design.rs",
+               "    if dark { DARK } else { LIGHT }\n}\n",
+               "    apply_custom(if dark { DARK } else { LIGHT })\n}\n\n"
+               "/// The person's colours from `settings.json`, laid over the built-in\n"
+               "/// palette. `None`: the built-in colour stays.\n"
+               "#[derive(Clone, Copy, Debug)]\n"
+               "struct Custom {\n"
+               "    shell: Option<Rgb>,\n"
+               "    tab: Option<Rgb>,\n"
+               "    accent: Option<Rgb>,\n"
+               "    field: Option<Rgb>,\n"
+               "}\n\n"
+               "static CUSTOM: std::sync::RwLock<Custom> =\n"
+               "    std::sync::RwLock::new(Custom { shell: None, tab: None, accent: None, field: None });\n\n"
+               "fn parse_hex(text: &str) -> Option<Rgb> {\n"
+               "    let hex = text.trim().trim_start_matches('#');\n"
+               "    if hex.len() != 6 || !hex.is_ascii() {\n"
+               "        return None;\n"
+               "    }\n"
+               "    let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();\n"
+               "    Some(Rgb(byte(0)?, byte(2)?, byte(4)?))\n"
+               "}\n\n"
+               "/// Takes the colours from the settings. Called once at start, before the\n"
+               "/// first `palette`.\n"
+               "pub fn set_custom_colors(colors: &ThemeColors) {\n"
+               "    let custom = Custom {\n"
+               "        shell: parse_hex(&colors.shell),\n"
+               "        tab: parse_hex(&colors.tab),\n"
+               "        accent: parse_hex(&colors.accent),\n"
+               "        field: parse_hex(&colors.field),\n"
+               "    };\n"
+               "    *CUSTOM.write().unwrap_or_else(|e| e.into_inner()) = custom;\n"
+               "}\n\n"
+               "fn apply_custom(mut p: Palette) -> Palette {\n"
+               "    let c = *CUSTOM.read().unwrap_or_else(|e| e.into_inner());\n"
+               "    let dark = p.dark;\n"
+               "    let step = |for_dark: f32, for_light: f32| if dark { for_dark } else { for_light };\n"
+               "    let white = Rgb::grey(0xFF);\n"
+               "    if let Some(shell) = c.shell {\n"
+               "        p.chrome = shell;\n"
+               "        p.tab_hover = shell.mix(p.ink, step(0.065, 0.025));\n"
+               "        p.tab_tile = shell.mix(p.ink, step(0.05, 0.027));\n"
+               "        p.pin_live = shell.mix(p.ink, step(0.13, 0.06));\n"
+               "        p.row_hover = shell.mix(p.ink, step(0.075, 0.01));\n"
+               "        p.selection = shell.mix(p.ink, step(0.10, 0.025));\n"
+               "        p.line = shell.mix(p.ink, step(0.13, 0.06));\n"
+               "        p.line_strong = shell.mix(p.ink, step(0.18, 0.135));\n"
+               "        p.field = shell.mix(white, step(0.05, 0.4));\n"
+               "    }\n"
+               "    if let Some(tab) = c.tab {\n"
+               "        p.tab_active = tab;\n"
+               "    }\n"
+               "    if let Some(field) = c.field {\n"
+               "        p.field = field;\n"
+               "    }\n"
+               "    if let Some(accent) = c.accent {\n"
+               "        p.accent = accent;\n"
+               "        p.accent_hover = accent.mix(if dark { white } else { Rgb::grey(0) }, 0.15);\n"
+               "        let lum = (accent.0 as f32 * 0.299 + accent.1 as f32 * 0.587 + accent.2 as f32 * 0.114) / 255.0;\n"
+               "        p.on_accent = if lum > 0.55 { Rgb::grey(0x14) } else { Rgb::grey(0xFC) };\n"
+               "    }\n"
+               "    p\n"
+               "}\n")
+          edit("src/app.rs",
+               "    let palette = design::palette(settings.theme);\n"
+               "    let scale = design::window_scale(hwnd);\n",
+               "    design::set_custom_colors(&settings.colors);\n"
+               "    let palette = design::palette(settings.theme);\n"
+               "    let scale = design::window_scale(hwnd);\n")
 
       - name: Install the pinned toolchain
         shell: bash
