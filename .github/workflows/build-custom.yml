@@ -1,0 +1,87 @@
+name: Build custom Nea
+
+# Manual run: Actions -> "Build custom Nea" -> Run workflow.
+# Result: artifact "nea-custom" with nea.exe (new_tab_url support).
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Add the new_tab_url setting
+        shell: python
+        run: |
+          def edit(path, old, new):
+              s = open(path, encoding="utf-8", newline="").read()
+              nl = "\r\n" if "\r\n" in s else "\n"
+              old = old.replace("\n", nl)
+              new = new.replace("\n", nl)
+              assert s.count(old) == 1, f"{path}: pattern not found exactly once: {old[:50]!r}"
+              open(path, "w", encoding="utf-8", newline="").write(s.replace(old, new, 1))
+
+          edit("src/settings.rs",
+               "    pub search_url: String,\n",
+               "    pub search_url: String,\n"
+               "    /// Address that the new tab button and Ctrl+T open at once.\n"
+               "    /// Empty: the field opens, as before.\n"
+               "    pub new_tab_url: String,\n")
+          edit("src/settings.rs",
+               '            search_url: "https://duckduckgo.com/?q={q}".to_string(),\n',
+               '            search_url: "https://duckduckgo.com/?q={q}".to_string(),\n'
+               "            new_tab_url: String::new(),\n")
+          edit("src/settings.rs",
+               "/// A search address the field can use",
+               "/// An address that a new tab can open at once.\n"
+               "pub fn valid_new_tab_url(text: &str) -> bool {\n"
+               "    let text = text.trim();\n"
+               "    let lower = text.to_ascii_lowercase();\n"
+               '    (lower.starts_with("https://")\n'
+               '        || lower.starts_with("http://")\n'
+               '        || lower.starts_with("chrome-extension://"))\n'
+               "        && !text.contains(char::is_whitespace)\n"
+               "}\n\n"
+               "/// A search address the field can use")
+          edit("src/app.rs",
+               "            Command::NewTab => self.open_omnibar(Mode::NewTab),",
+               "            Command::NewTab => self.new_tab(),")
+          edit("src/app.rs",
+               "                self.motion.press(tabbar::HoverKey::NewTab);\n"
+               "                self.open_omnibar(Mode::NewTab);",
+               "                self.motion.press(tabbar::HoverKey::NewTab);\n"
+               "                self.new_tab();")
+          edit("src/app.rs",
+               "    fn open_tab(&mut self, url: &str, at: Option<usize>) {",
+               "    /// The + button and Ctrl+T. With `new_tab_url` set, the tab opens at once.\n"
+               "    fn new_tab(&mut self) {\n"
+               "        let url = self.settings.new_tab_url.trim().to_string();\n"
+               "        if url.is_empty() || !crate::settings::valid_new_tab_url(&url) {\n"
+               "            self.open_omnibar(Mode::NewTab);\n"
+               "            return;\n"
+               "        }\n"
+               "        if self.locked() {\n"
+               "            return;\n"
+               "        }\n"
+               "        self.close_omnibar();\n"
+               "        self.forget_group_target();\n"
+               "        self.open_tab(&url, None);\n"
+               "    }\n\n"
+               "    fn open_tab(&mut self, url: &str, at: Option<usize>) {")
+
+      - name: Install the pinned toolchain
+        shell: bash
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nea-custom
+          path: target/release/nea.exe
