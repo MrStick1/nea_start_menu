@@ -160,6 +160,21 @@ jobs:
                "    let palette = design::palette(settings.theme);\n"
                "    let scale = design::window_scale(hwnd);\n")
 
+          edit("src/tabbar.rs",
+               "pub fn address_parts(url: &str) -> (&str, &str) {\n",
+               "pub fn address_parts(url: &str) -> (&str, &str) {\n"
+               "    // The start page of an extension (what a new tab can open): a name\n"
+               "    // in place of the extension's id.\n"
+               "    if let Some(page) = url\n"
+               '        .strip_prefix("chrome-extension://")\n'
+               "        .and_then(|r| r.split_once('/'))\n"
+               "        .map(|(_, p)| p.split(['?', '#']).next().unwrap_or(\"\"))\n"
+               "    {\n"
+               '        if page.is_empty() || page == "index.html" {\n'
+               '            return ("New tab", "");\n'
+               "        }\n"
+               "    }\n")
+
       - name: Install the pinned toolchain
         shell: bash
         run: |
