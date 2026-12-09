@@ -175,12 +175,6 @@ jobs:
                "        }\n"
                "    }\n")
 
-          edit("src/frame.rs",
-               "    pub fn button_at(&self, x: i32, y: i32) -> Option<WindowButton> {\n",
-               "    pub fn button_at(&self, x: i32, y: i32) -> Option<WindowButton> {\n"
-               "        // The air above the buttons is theirs: the mouse thrown to the top\n"
-               "        // edge of the screen still hits them.\n"
-               "        let y = if y >= 0 && y < self.buttons[0].top { self.buttons[0].top } else { y };\n")
           edit("src/tabbar.rs",
                "        if let Some(button) = self.frame.button_at(x, y) {\n"
                "            return Some(Hit::Window(button));\n"
@@ -188,10 +182,14 @@ jobs:
                "        if let Some(button) = self.frame.button_at(x, y) {\n"
                "            return Some(Hit::Window(button));\n"
                "        }\n"
-               "        // The air above the top row belongs to the row: with the mouse thrown\n"
-               "        // to the top edge of the screen, a tab or a button is still hit.\n"
-               "        let row = self.frame.buttons[0];\n"
-               "        let y = if y >= 0 && y < row.top { (row.top + row.bottom) / 2 } else { y };\n")
+               "        // Top tabs: the air above the row belongs to the row, so the mouse\n"
+               "        // thrown to the top edge of the screen still hits a tab.\n"
+               "        let y = match self.items.iter().filter(|i| !i.hidden).min_by_key(|i| i.rect.top) {\n"
+               "            Some(first) if !self.vertical && y >= 0 && y < first.rect.top => {\n"
+               "                (first.rect.top + first.rect.bottom) / 2\n"
+               "            }\n"
+               "            _ => y,\n"
+               "        };\n")
 
       - name: Install the pinned toolchain
         shell: bash
